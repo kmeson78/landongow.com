@@ -29,6 +29,59 @@
       background-attachment: fixed;
     }
 
+    /* Light from the powered display. This layer never receives input. */
+    #site-power-glow {
+      --power-wash: 57, 125, 183;
+      --power-light: 110, 190, 240;
+      --power-edge: 29, 81, 134;
+      --power-swell: 0.72;
+      position: fixed;
+      inset: 0;
+      z-index: 900;
+      pointer-events: none;
+      user-select: none;
+      -webkit-user-select: none;
+      opacity: 0;
+      visibility: hidden;
+      mix-blend-mode: screen;
+      background:
+        radial-gradient(ellipse at 50% 45%,
+          rgba(var(--power-light), 0.10) 0%,
+          rgba(var(--power-wash), 0.07) 52%,
+          rgba(var(--power-edge), 0.12) 100%);
+      box-shadow: inset 0 0 110px rgba(var(--power-wash), 0.15);
+      transition: opacity 650ms ease, visibility 0s linear 650ms;
+    }
+
+    #site-power-glow::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: var(--power-swell);
+      background:
+        radial-gradient(ellipse 85% 48% at 50% -5%,
+          rgba(var(--power-light), 0.30), transparent 78%),
+        radial-gradient(ellipse 95% 52% at 50% 105%,
+          rgba(var(--power-wash), 0.30), transparent 80%),
+        radial-gradient(ellipse 35% 85% at -8% 50%,
+          rgba(var(--power-wash), 0.18), transparent 80%),
+        radial-gradient(ellipse 35% 85% at 108% 50%,
+          rgba(var(--power-light), 0.14), transparent 80%);
+    }
+
+    html.site-powered-on #site-power-glow {
+      opacity: 1;
+      visibility: visible;
+      transition: opacity 900ms ease, visibility 0s;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #site-power-glow::before {
+        opacity: 0.72;
+      }
+    }
+
     .hidden-seo {
       position: absolute;
       left: -9999px;
@@ -926,6 +979,8 @@
 
 <body>
 
+<div id="site-power-glow" aria-hidden="true"></div>
+
   <div class="mobile-terminal-note">DESKTOP TERMINAL RECOMMENDED</div>
 
 
@@ -1349,6 +1404,8 @@
   const productHoverAudio = document.getElementById("product-hover-audio");
   const controlHoverAudio = document.getElementById("control-hover-audio");
   const soundToggle = document.getElementById("sound-toggle");
+  const sitePowerGlow = document.getElementById("site-power-glow");
+  const reducedPowerMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   const AUDIO_SETTINGS = {
     ambienceVolume: 1.0,
@@ -1367,6 +1424,7 @@
   let productAudioPrimed = false;
   let controlAudioPrimed = false;
   let resumeAfterVisibility = false;
+  let powerGlowAnimationFrame = null;
 
   // Guarantee silence on initial page load.
   siteAmbience.volume = 0;
@@ -1376,7 +1434,49 @@
   function setToggleAppearance(isOn) {
     soundToggle.classList.toggle("sound-on", isOn);
     soundToggle.setAttribute("aria-pressed", isOn ? "true" : "false");
+    document.documentElement.classList.toggle("site-powered-on", isOn);
+    syncPowerGlow();
   }
+
+  function syncPowerGlow() {
+    if (powerGlowAnimationFrame !== null) {
+      cancelAnimationFrame(powerGlowAnimationFrame);
+      powerGlowAnimationFrame = null;
+    }
+
+    if (!soundEnabled || document.hidden || reducedPowerMotion.matches) {
+      return;
+    }
+
+    let lastPaint = -Infinity;
+
+    function paintPowerGlow(now) {
+      powerGlowAnimationFrame = null;
+
+      if (!soundEnabled || document.hidden || reducedPowerMotion.matches) {
+        return;
+      }
+
+      // One gentle swell per audio loop. Reading the playback clock keeps it
+      // continuous across toggles and tab changes without altering the audio.
+      if (now - lastPaint >= 1000 / 30) {
+        const duration = Number.isFinite(siteAmbience.duration) && siteAmbience.duration > 0
+          ? siteAmbience.duration
+          : 12;
+        const phase = siteAmbience.currentTime / duration;
+        const swell = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
+        sitePowerGlow.style.setProperty("--power-swell", (0.55 + 0.45 * swell).toFixed(3));
+        lastPaint = now;
+      }
+
+      powerGlowAnimationFrame = requestAnimationFrame(paintPowerGlow);
+    }
+
+    powerGlowAnimationFrame = requestAnimationFrame(paintPowerGlow);
+  }
+
+  document.addEventListener("visibilitychange", syncPowerGlow);
+  reducedPowerMotion.addEventListener("change", syncPowerGlow);
 
   function cancelVolumeFade() {
     if (fadeAnimationFrame !== null) {
